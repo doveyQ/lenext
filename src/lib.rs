@@ -105,14 +105,57 @@ mod tests {
     }
 
     #[test]
-    fn forgery_verifies() {
+    fn padding_matches_worked_example() {
+        assert_eq!(pad(25).len(), 23);
+        assert_eq!(pad(56).len(), 24);
+        assert_eq!(&pad(25)[15..], &200u64.to_be_bytes());
+        assert_eq!(&pad(56)[16..], &448u64.to_be_bytes());
+    }
+
+    #[test]
+    fn altered_message_or_tag_fails() {
         let key = b"thisisnosecretkey";
         let msg = b"helloworld";
-        let extra = b"buttface";
-
         let tag = mac(key, msg);
-        let (forged_msg, forged_tag) = forge(msg, tag, key.len(), extra);
 
-        assert!(verify_mac(key, &forged_msg, forged_tag));
+        assert!(verify_mac(key, msg, tag));
+        assert!(!verify_mac(key, b"helloworlD", tag));
+        for bit in 0..64 {
+            assert!(!verify_mac(key, msg, tag ^ (1 << bit)), "bit={bit}");
+        }
+    }
+
+
+    #[test]
+    fn forgery_works_for_all_short_lengths() {
+        let extra = b"&admin=1";
+        for key_len in 0..=40usize {
+            for msg_len in 0..=40usize {
+                let key: Vec<u8> = (0..key_len).map(|i| (i * 7 + 3) as u8).collect();
+                let msg: Vec<u8> = (0..msg_len).map(|i| b'a' + (i % 26) as u8).collect();
+
+                let tag = mac(&key, &msg);
+                let (forged_msg, forged_tag) = forge(&msg, tag, key_len, extra);
+                let ctx = format!("key_len={key_len}, msg_len={msg_len}");
+
+                assert!(forged_msg.starts_with(&msg), "{ctx}");
+                assert!(forged_msg.ends_with(extra), "{ctx}");
+                assert_ne!(forged_msg, msg, "{ctx}");
+                assert_eq!((key_len + forged_msg.len() - extra.len()) % 16, 0, "{ctx}");
+                assert!(verify_mac(&key, &forged_msg, forged_tag), "{ctx}");
+            }
+        }
+    }
+
+    #[test]
+    fn forgery_with_wrong_key_length_fails() {
+        let key = [0x42u8; 16];
+        let msg = b"amount=10";
+        let tag = mac(&key, msg);
+
+        for guess in [15, 17] {
+            let (forged_msg, forged_tag) = forge(msg, tag, guess, b"&admin=1");
+            assert!(!verify_mac(&key, &forged_msg, forged_tag), "guess={guess}");
+        }
     }
 }
