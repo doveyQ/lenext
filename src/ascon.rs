@@ -51,25 +51,66 @@ fn squeeze(state: &mut [u64; 5]) -> [u8; 32] {
     hash
 }
 
-fn ascon_hash256(msg: &[u8]) -> [u8; 32] {
+/// Naive MAC with Ascon: H(K || M).
+pub fn mac(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let mut data = key.to_vec();
+    data.extend_from_slice(msg);
+    ascon_hash256(&data)
+}
+
+/// Ascon's padding as bytes: 0x01, then zeros up to the next 8-byte boundary.
+fn glue(len: usize) -> Vec<u8> {
+    let mut glue = vec![0x01];
+    while (len + glue.len()) % 8 != 0 {
+        glue.push(0x00);
+    }
+    glue
+}
+
+/// The same attack against Ascon. The tag only reveals the rate word of the
+/// final state, so the 256-bit capacity has to be guessed (here: all zeros)
+pub fn forge(msg: &[u8], tag: &[u8; 32], key_len: usize, extra: &[u8]) -> (Vec<u8>, [u8; 32]) {
+    let mut forged_msg = msg.to_vec();
+    forged_msg.extend_from_slice(&glue(key_len + msg.len()));
+    forged_msg.extend_from_slice(extra);
+
+    let rate = u64::from_le_bytes(tag[0..8].try_into().unwrap());
+    let mut state = [rate, 0, 0, 0, 0];
+    absorb_from(&mut state, extra);
+    (forged_msg, squeeze(&mut state))
+}
+
+
+/// Absorbs a message, with padding, and returns the state before squeezing
+fn absorb(msg: &[u8]) -> [u64; 5] {
     let mut state: [u64; 5] = [IV, 0, 0, 0, 0];
     permutation(&mut state);
-    
-    let mut blocks = msg.chunks_exact(8);
+    absorb_from(&mut state, msg);
+    state
+}
+
+/// Continues absorbing `data`, with padding, from any state
+fn absorb_from(state: &mut [u64; 5], data: &[u8]) {
+    let mut blocks = data.chunks_exact(8);
     for block in &mut blocks {
         state[0] ^= u64::from_le_bytes(block.try_into().unwrap());
-        permutation(&mut state);
+        permutation(state);
     }
     state[0] ^= pad_block(blocks.remainder());
-    permutation(&mut state);
+    permutation(state);
+}
+
+pub fn ascon_hash256(msg: &[u8]) -> [u8; 32] {
+    let mut state = absorb(msg);
     squeeze(&mut state)
 }
+
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Decodes a hex string into bytes (test helper).
+    /// Decodes a hex string into bytes (test helper)
     fn hex(s: &str) -> Vec<u8> {
         (0..s.len())
             .step_by(2)
@@ -77,7 +118,7 @@ mod tests {
             .collect()
     }
 
-    /// The KAT messages are the bytes 00, 01, 02, ... up to the given length.
+    /// The KAT messages are the bytes 00, 01, 02, ... up to the given length
     fn kat_msg(len: usize) -> Vec<u8> {
         (0..len as u8).collect()
     }
@@ -123,4 +164,34 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn length_extension_fails() {
+        let key = [0x42u8; 16];
+        let msg = b"amount=10";
+        let tag = mac(&key, msg);
+
+        let (forged_msg, forged_tag) = forge(msg, &tag, key.len(), b"&admin=1");
+        assert_ne!(mac(&key, &forged_msg), forged_tag);
+    }
+
+    #[test]
+    fn length_extension_works_with_the_full_state() {
+        // Control: with the full internal state, which only someone holding the key
+        // has, resuming works. So the glue is right, and only the capacity stops it
+        let key = [0x42u8; 16];
+        let msg = b"amount=10";
+        let extra = b"&admin=1";
+
+        let mut data = key.to_vec();
+        data.extend_from_slice(msg);
+        let mut state = absorb(&data);
+        absorb_from(&mut state, extra);
+
+        let mut forged_msg = msg.to_vec();
+        forged_msg.extend_from_slice(&glue(key.len() + msg.len()));
+        forged_msg.extend_from_slice(extra);
+        assert_eq!(mac(&key, &forged_msg), squeeze(&mut state));
+    }
+
 }
