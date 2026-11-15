@@ -11,6 +11,7 @@ The project implements a small Merkle–Damgård hash and builds a MAC of the fo
 | File | Contents |
 | --- | --- |
 | `src/lib.rs` | Padding, compression function, hash, MAC, forgery, tests |
+| `src/ascon.rs` | Ascon-Hash256 from NIST SP 800-232, the same MAC and forgery against it, tests |
 | `src/main.rs` | Command-line interface: `issue`, `verify`, `forge` |
 
 ## Build and test
@@ -20,7 +21,16 @@ cargo build
 cargo test
 ```
 
-The tests cover the padding, the MAC (valid tags verify, altered messages and tags don't) and the forgery across several message lengths, including messages that end exactly on a block boundary.
+The tests cover:
+
+| Area | What is checked |
+| --- | --- |
+| Padding | A short example, and the glue and final padding from the worked example below |
+| MAC | A valid tag verifies; a changed message, or any single flipped tag bit, does not |
+| Forgery | Every key length and message length from 0 to 40 bytes (1,681 cases), so every position within a block is covered. Each forged message must start with `M`, end with the extra data, put the glue on a block boundary and verify |
+| Wrong key length | A forgery that guesses the key length one byte too short or too long is rejected |
+| Ascon-Hash256 | The permutation, the padding and the digest match the NIST standard and the reference test vectors |
+| Ascon contrast | The same forgery fails against Ascon, and succeeds only when given the full internal state (see [Why a sponge resists it](#why-a-sponge-resists-it)) |
 
 The only dependency is [`constant_time_eq`](https://docs.rs/constant_time_eq), used for tag comparison.
 
@@ -104,7 +114,17 @@ The final padding must use the full 56 bytes, not `len(x)`.
 
 ## Why a sponge resists it
 
-Ascon-Hash256 splits its 320-bit state into a 64-bit rate and a 256-bit capacity. Output is squeezed from the rate only, so the tag never reveals the full state needed to continue hashing.
+Ascon-Hash256 splits its 320-bit state into a 64-bit rate and a 256-bit capacity. Output is squeezed from the rate only, with the permutation applied between output words, so the tag never reveals the full state needed to continue hashing.
+
+`src/ascon.rs` runs the same attack against `tag = Ascon-Hash256(K || M)`:
+
+1. The glue padding is Ascon's own: `0x01`, then zero bytes up to the next 8-byte boundary.
+2. The attacker rebuilds the state from the tag. The first 8 bytes of the tag give the rate word, but the 256-bit capacity is unknown, so the attacker has to guess it (all zeros).
+3. The attacker absorbs the extra data from that state and squeezes a new tag.
+
+The forged tag does not verify. A second test is the control: given the **full** internal state after `K || M`, which only someone holding the key has, the same steps produce a tag that does verify. So the glue padding and the resumed hashing are correct, and the only thing stopping the attack is the hidden capacity. Guessing it means searching 2²⁵⁶ values.
+
+This demonstrates the difference; it does not prove Ascon secure.
 
 The correct fix for a MAC is not a different hash, though. It's a proper construction such as HMAC or KMAC.
 
