@@ -2,6 +2,7 @@
 name = "lenext"
 version = "0.1.0"
 edition = "2024"
+default-run = "lenext"
 
 [dependencies]
 constant_time_eq = "0.6.1"
