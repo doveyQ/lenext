@@ -14,6 +14,7 @@ The project implements a small Merkle–Damgård hash and builds a MAC of the fo
 | `src/ascon.rs` | Ascon-Hash256 from NIST SP 800-232, the same MAC and forgery against it, tests |
 | `src/main.rs` | Command-line interface: `issue`, `verify`, `forge` |
 | `src/bin/oracle.rs` | Signing oracle with a hidden key: reads hex messages from stdin, prints tags (`toyN` for N rounds, or `ascon`) |
+| `harness/oracle.py` | Python wrapper around the oracle: a query budget for the agent and a record of every message it asked about |
 
 ## Build and test
 
