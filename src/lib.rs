@@ -3,6 +3,7 @@ pub mod ascon;
 
 /// Fixed initial state for the toy hash. Any constant works.
 const IV: u64 = 0x0123_4567_89ab_cdef;
+const ROUNDS: usize = 32;
 
 /// MD padding: 0x80, zeros, then the length in bits (big-endian u64).
 fn pad(message_len_bytes: usize) -> Vec<u8> {
@@ -25,7 +26,7 @@ fn pad(message_len_bytes: usize) -> Vec<u8> {
 }
 
 /// Toy 64-bit ARX block cipher, 32 rounds.
-fn encrypt(key: &[u8; 16], mut state: u64) -> u64 {
+fn encrypt(key: &[u8; 16], mut state: u64, rounds: usize) -> u64 {
     let bytes_a: [u8; 8] = key[0..8].try_into().unwrap();
     let bytes_b: [u8; 8] = key[8..16].try_into().unwrap();
 
@@ -33,7 +34,7 @@ fn encrypt(key: &[u8; 16], mut state: u64) -> u64 {
     let key_int_b = u64::from_be_bytes(bytes_b);
     let subkeys = [key_int_a, key_int_b];
 
-    for round in 0..32 {
+    for round in 0..rounds {
         let k = subkeys[round % 2];
 
         // Mix in the round key; addition makes the cipher non-linear
@@ -48,33 +49,33 @@ fn encrypt(key: &[u8; 16], mut state: u64) -> u64 {
 
 
 /// Davies–Meyer: E_M(H) ⊕ H.
-fn compress(state: u64, block: &[u8; 16]) -> u64 {
-    encrypt(block, state) ^ state
+fn compress(state: u64, block: &[u8; 16], rounds: usize) -> u64 {
+    encrypt(block, state, rounds) ^ state
 } 
 
 /// Merkle–Damgård loop from any start state; `length` is used for padding.
-fn hash_from(mut state: u64, data: &[u8], length: usize) -> u64 {
+fn hash_from(mut state: u64, data: &[u8], length: usize, rounds: usize) -> u64 {
     let mut padded_input = data.to_vec();
     padded_input.extend_from_slice(&pad(length));
 
     let blocks = padded_input.chunks_exact(16);
     for block in blocks {
-        state = compress(state, block.try_into().unwrap());
+        state = compress(state, block.try_into().unwrap(), rounds);
     }
     state
 }
 
-/// Toy hash from the fixed IV.
-fn hash(data: &[u8]) -> u64 {
-    hash_from(IV, data, data.len())
-}
 
 /// Naive MAC: H(K || M). Vulnerable to length extension.
 pub fn mac(key: &[u8], msg: &[u8]) -> u64 {
-    let mut hash_data = key.to_vec();
-    hash_data.extend_from_slice(msg);
+    mac_with_rounds(key, msg, ROUNDS)
+}
 
-    hash(hash_data.as_slice())
+/// The same MAC with a chosen number of cipher rounds (for weaker targets)
+pub fn mac_with_rounds(key: &[u8], msg: &[u8], rounds:usize) -> u64 {
+    let mut data = key.to_vec();
+    data.extend_from_slice(msg);
+    hash_from(IV, &data, data.len(), rounds)
 }
 
 /// Constant-time tag check.
@@ -89,7 +90,7 @@ pub fn forge(msg: &[u8], tag: u64, key_len: usize, extra: &[u8]) -> (Vec<u8>, u6
     ext.extend_from_slice(&glue);
     ext.extend_from_slice(extra);
     let forged_msg = ext;
-    let forged_tag = hash_from(tag, extra, key_len + forged_msg.len());
+    let forged_tag = hash_from(tag, extra, key_len + forged_msg.len(), ROUNDS);
 
     (forged_msg, forged_tag)
 }
