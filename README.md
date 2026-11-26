@@ -84,7 +84,7 @@ The forged message is `amount=10`, followed by the glue padding (`0x80`, 14 zero
 
 Each round adds a round key, mixes the state with a rotated copy of itself, and XORs in the round number so no two rounds are identical. The final XOR with the input state (feed-forward) makes the compression step one-way. Without it, anyone could decrypt backwards, since the "key" is the public message block.
 
-The hash is computed as `hash_from(state, data, total_len)`. It pads `data` according to `total_len` and runs each 16-byte block through the compression function. A normal hash starts from a fixed IV with `total_len = data.len()`. The forgery reuses the same function with a different start state and length.
+The hash is computed as `hash_from(state, data, total_len, rounds)`. It pads `data` according to `total_len` and runs each 16-byte block through the compression function. A normal hash starts from a fixed IV with `total_len = data.len()`. `mac` uses 32 rounds, and `mac_with_rounds` lets you pick fewer for weaker targets. The forgery reuses the same function with a different start state and length.
 
 ## The attack
 
@@ -132,6 +132,10 @@ The correct fix for a MAC is not a different hash, though. It's a proper constru
 
 - With a 64-bit state, generic birthday collisions take about 2³² work. The round count doesn't change that, and it doesn't affect the length-extension attack either.
 - Tags are a single `u64`, so the constant-time comparison is for demonstration. It matters for byte-array tags such as HMAC's.
+
+## AI assistance
+
+This README and the command-line interface (`src/main.rs`) were written with Claude, Anthropic's AI model.
 
 ## References
 
