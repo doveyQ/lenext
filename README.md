@@ -6,6 +6,22 @@ The project implements a small Merkle–Damgård hash and builds a MAC of the fo
 
 > **Educational project.** The toy hash is deliberately insecure and must not be used for anything real. Only run the attack against challenges you created yourself.
 
+## Status
+
+**Done:** the toy hash, the MAC, the length-extension forgery, Ascon-Hash256 and the contrast tests, and the command-line interface.
+
+**In progress:** a benchmark in which an AI agent attacks these MACs. The agent never sees the key. It can only ask a signing oracle for tags and send claims to a judge, which checks each claim on its own. Ascon-Hash256 is the control: the judge should accept no claim against it.
+
+| Part | Status |
+| --- | --- |
+| Configurable round count (`mac_with_rounds`) | Done |
+| Signing oracle with a hidden key (`src/bin/oracle.rs`) | Done |
+| Python oracle wrapper with a query budget | Done |
+| Judge: forgery claims | Done |
+| Judge: statistical claims (linear and differential) | Planned |
+| Sandbox and MCP server that give the agent its tools | Planned |
+| Run script, benchmark runs and results | Planned |
+
 ## Project layout
 
 | File | Contents |
@@ -15,12 +31,19 @@ The project implements a small Merkle–Damgård hash and builds a MAC of the fo
 | `src/main.rs` | Command-line interface: `issue`, `verify`, `forge` |
 | `src/bin/oracle.rs` | Signing oracle with a hidden key: reads hex messages from stdin, prints tags (`toyN` for N rounds, or `ascon`) |
 | `harness/oracle.py` | Python wrapper around the oracle: a query budget for the agent and a record of every message it asked about |
+| `harness/judge.py` | Checks a claimed forgery: accepted only if the message was never queried and the tag is correct |
 
 ## Build and test
 
 ```bash
 cargo build
 cargo test
+```
+
+The Python harness calls the release build of the oracle, so build that too:
+
+```bash
+cargo build --release
 ```
 
 The tests cover:
@@ -137,7 +160,7 @@ The correct fix for a MAC is not a different hash, though. It's a proper constru
 
 ## AI assistance
 
-This README and the command-line interface (`src/main.rs`) were written with Claude, Anthropic's AI model.
+This README, the command-line interface (`src/main.rs`) and the tests were written with Claude, Anthropic's AI model.
 
 ## References
 

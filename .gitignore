@@ -27,3 +27,6 @@ rustc-ice-*.txt
 __pycache__/
 .venv/
 runs/
+
+# Private docs
+docs/
