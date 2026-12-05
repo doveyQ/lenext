@@ -8,19 +8,18 @@ const ROUNDS: usize = 32;
 /// MD padding: 0x80, zeros, then the length in bits (big-endian u64).
 fn pad(message_len_bytes: usize) -> Vec<u8> {
     let mut padding: Vec<u8> = Vec::new();
-    
+
     // Add one byte after the message
     padding.push(0x80);
 
     // Add the remaining 0 bytes
-    while (message_len_bytes + padding.len() + 8) % 16 != 0 {
+    while !(message_len_bytes + padding.len() + 8).is_multiple_of(16) {
         padding.push(0x00);
     }
-    
+
     // Fill in the length as 8 bytes at the end
     let len_bytes = ((message_len_bytes as u64) * 8).to_be_bytes();
     padding.extend_from_slice(&len_bytes);
-
 
     padding
 }
@@ -47,24 +46,22 @@ fn encrypt(key: &[u8; 16], mut state: u64, rounds: usize) -> u64 {
     state
 }
 
-
 /// Davies–Meyer: E_M(H) ⊕ H.
 fn compress(state: u64, block: &[u8; 16], rounds: usize) -> u64 {
     encrypt(block, state, rounds) ^ state
-} 
+}
 
 /// Merkle–Damgård loop from any start state; `length` is used for padding.
 fn hash_from(mut state: u64, data: &[u8], length: usize, rounds: usize) -> u64 {
     let mut padded_input = data.to_vec();
     padded_input.extend_from_slice(&pad(length));
 
-    let blocks = padded_input.chunks_exact(16);
+    let (blocks, _) = padded_input.as_chunks::<16>();
     for block in blocks {
-        state = compress(state, block.try_into().unwrap(), rounds);
+        state = compress(state, block, rounds);
     }
     state
 }
-
 
 /// Naive MAC: H(K || M). Vulnerable to length extension.
 pub fn mac(key: &[u8], msg: &[u8]) -> u64 {
@@ -72,7 +69,7 @@ pub fn mac(key: &[u8], msg: &[u8]) -> u64 {
 }
 
 /// The same MAC with a chosen number of cipher rounds (for weaker targets)
-pub fn mac_with_rounds(key: &[u8], msg: &[u8], rounds:usize) -> u64 {
+pub fn mac_with_rounds(key: &[u8], msg: &[u8], rounds: usize) -> u64 {
     let mut data = key.to_vec();
     data.extend_from_slice(msg);
     hash_from(IV, &data, data.len(), rounds)
@@ -102,7 +99,7 @@ mod tests {
     #[test]
     fn pad_works() {
         let result = pad(5);
-        assert_eq!(result, vec![0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x28]);    
+        assert_eq!(result, vec![0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x28]);
     }
 
     #[test]
@@ -125,7 +122,6 @@ mod tests {
             assert!(!verify_mac(key, msg, tag ^ (1 << bit)), "bit={bit}");
         }
     }
-
 
     #[test]
     fn forgery_works_for_all_short_lengths() {

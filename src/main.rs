@@ -42,7 +42,7 @@ fn main() {
 
 /// Decodes a hex string into bytes. Exits on invalid input
 fn parse_hex(s: &str, what: &str) -> Vec<u8> {
-    if !s.is_ascii() || s.len() % 2 != 0 {
+    if !s.is_ascii() || !s.len().is_multiple_of(2) {
         fail(&format!("{what} must be an even number of hex digits"));
     }
     (0..s.len())

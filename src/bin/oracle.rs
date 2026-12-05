@@ -1,5 +1,5 @@
 //! Hidden key oracle for agent benchmark
-//! 
+//!
 //! Usage: KEY=<key-hex> oracle <toyn|ascon> (n = round number)
 //! Reads one message in hex per line from stdin and prints one tag per line in stdout
 
@@ -17,7 +17,10 @@ fn main() {
     let target = args[1].as_str();
 
     let rounds: Option<usize> = match target.strip_prefix("toy") {
-        Some(n) => Some(n.parse().unwrap_or_else(|_| fail("USAGE: toyn needs a number (e.g. toy32)"))),
+        Some(n) => Some(
+            n.parse()
+                .unwrap_or_else(|_| fail("USAGE: toyn needs a number (e.g. toy32)")),
+        ),
         None if target == "ascon" => None,
         None => fail("USAGE: unknown target, use toyn or ascon"),
     };
@@ -42,7 +45,7 @@ fn main() {
 }
 
 fn parse_hex(s: &str) -> Vec<u8> {
-    if !s.is_ascii() || s.len() % 2 != 0 {
+    if !s.is_ascii() || !s.len().is_multiple_of(2) {
         fail("input must be an even number of hex digits");
     }
     (0..s.len())

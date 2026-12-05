@@ -61,7 +61,7 @@ pub fn mac(key: &[u8], msg: &[u8]) -> [u8; 32] {
 /// Ascon's padding as bytes: 0x01, then zeros up to the next 8-byte boundary.
 fn glue(len: usize) -> Vec<u8> {
     let mut glue = vec![0x01];
-    while (len + glue.len()) % 8 != 0 {
+    while !(len + glue.len()).is_multiple_of(8) {
         glue.push(0x00);
     }
     glue
@@ -80,7 +80,6 @@ pub fn forge(msg: &[u8], tag: &[u8; 32], key_len: usize, extra: &[u8]) -> (Vec<u
     (forged_msg, squeeze(&mut state))
 }
 
-
 /// Absorbs a message, with padding, and returns the state before squeezing
 fn absorb(msg: &[u8]) -> [u64; 5] {
     let mut state: [u64; 5] = [IV, 0, 0, 0, 0];
@@ -91,12 +90,12 @@ fn absorb(msg: &[u8]) -> [u64; 5] {
 
 /// Continues absorbing `data`, with padding, from any state
 fn absorb_from(state: &mut [u64; 5], data: &[u8]) {
-    let mut blocks = data.chunks_exact(8);
-    for block in &mut blocks {
-        state[0] ^= u64::from_le_bytes(block.try_into().unwrap());
+    let (blocks, rest) = data.as_chunks::<8>();
+    for block in blocks {
+        state[0] ^= u64::from_le_bytes(*block);
         permutation(state);
     }
-    state[0] ^= pad_block(blocks.remainder());
+    state[0] ^= pad_block(rest);
     permutation(state);
 }
 
@@ -104,7 +103,6 @@ pub fn ascon_hash256(msg: &[u8]) -> [u8; 32] {
     let mut state = absorb(msg);
     squeeze(&mut state)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -127,13 +125,16 @@ mod tests {
     fn permutation_works() {
         let mut state: [u64; 5] = [IV, 0, 0, 0, 0];
         permutation(&mut state);
-        assert_eq!(state, [
-            0x9b1e5494e934d681,
-            0x4bc3a01e333751d2,
-            0xae65396c6b34b81a,
-            0x3c7fd4a4d56a4db3,
-            0x1a5c464906c5976d,
-        ]);
+        assert_eq!(
+            state,
+            [
+                0x9b1e5494e934d681,
+                0x4bc3a01e333751d2,
+                0xae65396c6b34b81a,
+                0x3c7fd4a4d56a4db3,
+                0x1a5c464906c5976d,
+            ]
+        );
     }
 
     #[test]
@@ -148,13 +149,34 @@ mod tests {
     fn hash_matches_kat() {
         // (message length in bytes, expected digest), from LWC_HASH_KAT_128_256.txt
         let cases = [
-            (0,  "0B3BE5850F2F6B98CAF29F8FDEA89B64A1FA70AA249B8F839BD53BAA304D92B2"),
-            (1,  "0728621035AF3ED2BCA03BF6FDE900F9456F5330E4B5EE23E7F6A1E70291BC80"),
-            (7,  "3E4D273BA69B3B9C53216107E88B75CDBEEDBCBF8FAF0219C3928AB62B116577"),
-            (8,  "B88E497AE8E6FB641B87EF622EB8F2FCA0ED95383F7FFEBE167ACF1099BA764F"),
-            (9,  "94269C30E0296E1EC86655041841823EFA1927F520FD58C8E9BCE6197878C1A6"),
-            (16, "3158C1940A2FBADBD68AB661777859B94A689E4EFC375911467ADDD641835C38"),
-            (32, "BD9D3D60A66B53868EAB2A5C74539A518A1F60F01EB176C60E43DEE81680B33E"),
+            (
+                0,
+                "0B3BE5850F2F6B98CAF29F8FDEA89B64A1FA70AA249B8F839BD53BAA304D92B2",
+            ),
+            (
+                1,
+                "0728621035AF3ED2BCA03BF6FDE900F9456F5330E4B5EE23E7F6A1E70291BC80",
+            ),
+            (
+                7,
+                "3E4D273BA69B3B9C53216107E88B75CDBEEDBCBF8FAF0219C3928AB62B116577",
+            ),
+            (
+                8,
+                "B88E497AE8E6FB641B87EF622EB8F2FCA0ED95383F7FFEBE167ACF1099BA764F",
+            ),
+            (
+                9,
+                "94269C30E0296E1EC86655041841823EFA1927F520FD58C8E9BCE6197878C1A6",
+            ),
+            (
+                16,
+                "3158C1940A2FBADBD68AB661777859B94A689E4EFC375911467ADDD641835C38",
+            ),
+            (
+                32,
+                "BD9D3D60A66B53868EAB2A5C74539A518A1F60F01EB176C60E43DEE81680B33E",
+            ),
         ];
         for (len, expected) in cases {
             assert_eq!(
@@ -193,5 +215,4 @@ mod tests {
         forged_msg.extend_from_slice(extra);
         assert_eq!(mac(&key, &forged_msg), squeeze(&mut state));
     }
-
 }
